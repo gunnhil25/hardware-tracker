@@ -12,15 +12,15 @@ import {
   Network,
   Monitor,
 } from 'lucide-react';
-import { api } from '../../api/client';
-import type { HardwareNode, NodeComponent } from '../../types';
-import { useSettings } from '../../contexts/SettingsContext';
-import { useToast } from '../../contexts/ToastContext';
-import { PageHeader } from '../layout/PageHeader';
-import { IOSBadge } from '../ios/IOSBadge';
-import { IOSConfirmDialog } from '../ios/IOSConfirmDialog';
-import { NodeFormSheet } from '../hardware/NodeFormSheet';
-import { ComponentFormSheet } from '../hardware/ComponentFormSheet';
+import { api } from '../api/client';
+import type { HardwareNode, NodeComponent } from '../types';
+import { useSettings } from '../contexts/SettingsContext';
+import { useToast } from '../contexts/ToastContext';
+import { PageHeader } from '../components/layout/PageHeader';
+import { IOSBadge } from '../components/ios/IOSBadge';
+import { IOSConfirmDialog } from '../components/ios/IOSConfirmDialog';
+import { NodeFormSheet } from '../components/hardware/NodeFormSheet';
+import { ComponentFormSheet } from '../components/hardware/ComponentFormSheet';
 
 interface HardwarePageProps {
   onDataChanged: () => void;
