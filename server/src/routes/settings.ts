@@ -99,12 +99,13 @@ export function createSettingsRouter(db: DatabaseSync): Router {
 
       if (Array.isArray(data.nodes)) {
         const s = db.prepare(
-          'INSERT INTO nodes (id, name, node_type, status, ip_address, location, os, notes, custom_fields, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT INTO nodes (id, name, node_role, node_type, status, ip_address, location, os, notes, custom_fields, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         for (const row of data.nodes) {
           s.run(
             row.id,
             row.name,
+            row.node_role ?? '',
             row.node_type,
             row.status,
             row.ip_address ?? '',

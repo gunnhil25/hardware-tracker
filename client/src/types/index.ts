@@ -40,6 +40,7 @@ export interface NodeComponent {
 export interface HardwareNode {
   id: string;
   name: string;
+  node_role: string;
   node_type: string;
   status: string;
   ip_address: string;
@@ -158,6 +159,7 @@ export interface DashboardData {
     nodes: Array<{
       id: string;
       name: string;
+      node_role: string;
       node_type: string;
       status: string;
       ip_address: string;

@@ -78,6 +78,7 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
 
       const nodeMatch =
         n.name.toLowerCase().includes(q) ||
+        n.node_role.toLowerCase().includes(q) ||
         n.ip_address.toLowerCase().includes(q) ||
         n.os.toLowerCase().includes(q) ||
         n.location.toLowerCase().includes(q) ||
@@ -306,6 +307,9 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
                           <h2 className="text-[18px] font-bold tracking-tight text-ios-label truncate">
                             {node.name}
                           </h2>
+                          {node.node_role && (
+                            <IOSBadge label={node.node_role} color="#5856D6" />
+                          )}
                           <IOSBadge
                             label={node.node_type}
                             color={getOptionColor('node_type', node.node_type)}

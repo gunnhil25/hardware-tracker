@@ -25,21 +25,23 @@ describe('Hardware Tracker API', () => {
     const nodeRes = await request(app)
       .post('/api/nodes')
       .send({
-        name: 'HP EliteDesk 800 G4 SFF',
-        node_type: 'Server',
+        name: 'Lenovo P330 Tiny',
+        node_role: 'OPNsense Router',
+        node_type: 'Router / Firewall',
         status: 'Active',
-        ip_address: '10.0.10.20',
-        os: 'Proxmox VE',
-        custom_fields: [{ key: 'Idle Power', value: '18W' }],
+        ip_address: '10.0.10.1',
+        os: 'OPNsense 24.7',
+        custom_fields: [{ key: 'Idle Power', value: '14W' }],
       });
     expect(nodeRes.status).toBe(201);
+    expect(nodeRes.body.node_role).toBe('OPNsense Router');
     const nodeId = nodeRes.body.id;
 
     const compRes = await request(app)
       .post(`/api/nodes/${nodeId}/components`)
       .send({
         category: 'CPU',
-        model_spec: 'Intel Core i5-8500',
+        model_spec: 'Intel Core i5-8500T',
         summary: '6 cores / 6 threads',
         quantity: 1,
       });
@@ -48,8 +50,15 @@ describe('Hardware Tracker API', () => {
     const listRes = await request(app).get('/api/nodes');
     expect(listRes.status).toBe(200);
     expect(listRes.body).toHaveLength(1);
+    expect(listRes.body[0].node_role).toBe('OPNsense Router');
     expect(listRes.body[0].components).toHaveLength(1);
     expect(listRes.body[0].components[0].summary).toBe('6 cores / 6 threads');
+
+    const updRes = await request(app)
+      .put(`/api/nodes/${nodeId}`)
+      .send({ node_role: 'Core OPNsense Firewall' });
+    expect(updRes.status).toBe(200);
+    expect(updRes.body.node_role).toBe('Core OPNsense Firewall');
   });
 
   it('supports custom options creation and custom field definitions', async () => {

@@ -320,7 +320,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ onNavigate, onData
                           <div className="min-w-0">
                             <div className="text-[14px] font-semibold text-ios-label truncate">{node.name}</div>
                             <div className="text-[12px] text-ios-secondary truncate">
-                              {[node.node_type, node.ip_address, node.os].filter(Boolean).join(' · ')}
+                              {[node.node_role, node.node_type, node.ip_address, node.os].filter(Boolean).join(' · ')}
                             </div>
                           </div>
                         </div>

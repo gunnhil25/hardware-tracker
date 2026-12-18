@@ -14,13 +14,14 @@ export function seedSampleHomelabData(db: DatabaseSync): { inserted: boolean } {
   const node2Id = crypto.randomUUID();
 
   const insertNode = db.prepare(`
-    INSERT INTO nodes (id, name, node_type, status, ip_address, location, os, notes, custom_fields, sort_order, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO nodes (id, name, node_role, node_type, status, ip_address, location, os, notes, custom_fields, sort_order, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   insertNode.run(
     node1Id,
     'HP EliteDesk 800 G4 SFF',
+    'Proxmox Virtualization Host',
     'Server',
     'Active',
     '10.0.10.20',
@@ -36,6 +37,7 @@ export function seedSampleHomelabData(db: DatabaseSync): { inserted: boolean } {
   insertNode.run(
     node2Id,
     'TrueNAS Vault',
+    'Primary NAS & Backup Target',
     'NAS',
     'Active',
     '10.0.10.30',

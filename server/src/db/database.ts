@@ -179,6 +179,7 @@ export function initializeSchema(db: DatabaseSync): void {
     CREATE TABLE IF NOT EXISTS nodes (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,
+      node_role TEXT NOT NULL DEFAULT '',
       node_type TEXT NOT NULL DEFAULT 'Server',
       status TEXT NOT NULL DEFAULT 'Active',
       ip_address TEXT NOT NULL DEFAULT '',
@@ -276,6 +277,12 @@ export function initializeSchema(db: DatabaseSync): void {
       value TEXT NOT NULL
     );
   `);
+
+  // Idempotent migration for existing databases
+  const nodeCols = db.prepare('PRAGMA table_info(nodes)').all() as Array<{ name: string }>;
+  if (!nodeCols.some((c) => c.name === 'node_role')) {
+    db.exec("ALTER TABLE nodes ADD COLUMN node_role TEXT NOT NULL DEFAULT ''");
+  }
 }
 
 export function seedDefaults(db: DatabaseSync): void {

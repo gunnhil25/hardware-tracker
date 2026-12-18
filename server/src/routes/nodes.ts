@@ -6,6 +6,7 @@ import { safeJsonParse, CustomFieldItem } from '../db/database.js';
 interface NodeRow {
   id: string;
   name: string;
+  node_role: string;
   node_type: string;
   status: string;
   ip_address: string;
@@ -65,7 +66,7 @@ export function createNodesRouter(db: DatabaseSync): Router {
   });
 
   router.post('/nodes', (req, res) => {
-    const { name, node_type, status, ip_address, location, os, notes, custom_fields } = req.body ?? {};
+    const { name, node_role, node_type, status, ip_address, location, os, notes, custom_fields } = req.body ?? {};
     if (!name || typeof name !== 'string' || !name.trim()) {
       res.status(400).json({ error: 'Node name is required' });
       return;
@@ -76,11 +77,12 @@ export function createNodesRouter(db: DatabaseSync): Router {
     const maxOrder = db.prepare('SELECT COALESCE(MAX(sort_order), -1) as m FROM nodes').get() as { m: number };
 
     db.prepare(`
-      INSERT INTO nodes (id, name, node_type, status, ip_address, location, os, notes, custom_fields, sort_order, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO nodes (id, name, node_role, node_type, status, ip_address, location, os, notes, custom_fields, sort_order, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       name.trim(),
+      typeof node_role === 'string' ? node_role.trim() : '',
       typeof node_type === 'string' && node_type.trim() ? node_type.trim() : 'Server',
       typeof status === 'string' && status.trim() ? status.trim() : 'Active',
       typeof ip_address === 'string' ? ip_address.trim() : '',
@@ -104,15 +106,16 @@ export function createNodesRouter(db: DatabaseSync): Router {
       return;
     }
 
-    const { name, node_type, status, ip_address, location, os, notes, custom_fields } = req.body ?? {};
+    const { name, node_role, node_type, status, ip_address, location, os, notes, custom_fields } = req.body ?? {};
     const now = new Date().toISOString();
 
     db.prepare(`
       UPDATE nodes
-      SET name = ?, node_type = ?, status = ?, ip_address = ?, location = ?, os = ?, notes = ?, custom_fields = ?, updated_at = ?
+      SET name = ?, node_role = ?, node_type = ?, status = ?, ip_address = ?, location = ?, os = ?, notes = ?, custom_fields = ?, updated_at = ?
       WHERE id = ?
     `).run(
       typeof name === 'string' && name.trim() ? name.trim() : existing.name,
+      typeof node_role === 'string' ? node_role.trim() : existing.node_role,
       typeof node_type === 'string' && node_type.trim() ? node_type.trim() : existing.node_type,
       typeof status === 'string' && status.trim() ? status.trim() : existing.status,
       typeof ip_address === 'string' ? ip_address.trim() : existing.ip_address,

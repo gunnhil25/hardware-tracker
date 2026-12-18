@@ -18,6 +18,7 @@ export const NodeFormSheet: React.FC<NodeFormSheetProps> = ({
   onSave,
 }) => {
   const [name, setName] = useState('');
+  const [nodeRole, setNodeRole] = useState('');
   const [nodeType, setNodeType] = useState('Server');
   const [status, setStatus] = useState('Active');
   const [ipAddress, setIpAddress] = useState('');
@@ -31,6 +32,7 @@ export const NodeFormSheet: React.FC<NodeFormSheetProps> = ({
     if (!open) return;
     if (initialNode) {
       setName(initialNode.name);
+      setNodeRole(initialNode.node_role ?? '');
       setNodeType(initialNode.node_type);
       setStatus(initialNode.status);
       setIpAddress(initialNode.ip_address);
@@ -40,6 +42,7 @@ export const NodeFormSheet: React.FC<NodeFormSheetProps> = ({
       setCustomFields(initialNode.custom_fields ?? []);
     } else {
       setName('');
+      setNodeRole('');
       setNodeType('Server');
       setStatus('Active');
       setIpAddress('');
@@ -56,6 +59,7 @@ export const NodeFormSheet: React.FC<NodeFormSheetProps> = ({
     try {
       await onSave({
         name: name.trim(),
+        node_role: nodeRole.trim(),
         node_type: nodeType,
         status,
         ip_address: ipAddress.trim(),
@@ -90,7 +94,20 @@ export const NodeFormSheet: React.FC<NodeFormSheetProps> = ({
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. HP EliteDesk 800 G4 SFF"
+              placeholder="e.g. HP EliteDesk 800 G4 SFF, Lenovo P330 Tiny"
+              className="w-full rounded-[12px] bg-ios-fill px-3.5 py-2.5 text-[15px] text-ios-label placeholder:text-ios-tertiary focus:outline-none focus:ring-2 focus:ring-ios-blue"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[12px] font-medium text-ios-secondary mb-1">
+              Node Role
+            </label>
+            <input
+              type="text"
+              value={nodeRole}
+              onChange={(e) => setNodeRole(e.target.value)}
+              placeholder="e.g. OPNsense Router, Proxmox Host, NAS"
               className="w-full rounded-[12px] bg-ios-fill px-3.5 py-2.5 text-[15px] text-ios-label placeholder:text-ios-tertiary focus:outline-none focus:ring-2 focus:ring-ios-blue"
             />
           </div>

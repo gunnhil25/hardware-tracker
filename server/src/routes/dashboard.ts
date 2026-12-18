@@ -85,7 +85,7 @@ export function createDashboardRouter(db: DatabaseSync): Router {
 
     const activeNodes = db
       .prepare(`
-        SELECT n.id, n.name, n.node_type, n.status, n.ip_address, n.os,
+        SELECT n.id, n.name, n.node_role, n.node_type, n.status, n.ip_address, n.os,
           (SELECT COUNT(*) FROM node_components c WHERE c.node_id = n.id) as component_count
         FROM nodes n
         ORDER BY n.sort_order ASC, n.created_at DESC
