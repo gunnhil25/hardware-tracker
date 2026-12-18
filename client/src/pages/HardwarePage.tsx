@@ -20,6 +20,7 @@ import { useToast } from '../contexts/ToastContext';
 import { PageHeader } from '../components/layout/PageHeader';
 import { IOSBadge } from '../components/ios/IOSBadge';
 import { IOSConfirmDialog } from '../components/ios/IOSConfirmDialog';
+import { CreatableSelect } from '../components/ios/CreatableSelect';
 import { NodeFormSheet } from '../components/hardware/NodeFormSheet';
 import { ComponentFormSheet } from '../components/hardware/ComponentFormSheet';
 
@@ -566,22 +567,18 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
                           {/* Inline Quick-Add Row */}
                           <tr className="bg-ios-fill/20">
                             <td className="py-2.5 pl-5 pr-3">
-                              <select
+                              <CreatableSelect
+                                scope="component_category"
+                                compact
                                 value={draft.category}
-                                onChange={(e) =>
+                                onChange={(val) =>
                                   setQuickAdd((p) => ({
                                     ...p,
-                                    [node.id]: { ...draft, category: e.target.value },
+                                    [node.id]: { ...draft, category: val },
                                   }))
                                 }
-                                className="w-full rounded-[9px] bg-ios-surface border border-ios-separator px-2.5 py-1.5 text-[13px] text-ios-label focus:outline-none focus:ring-2 focus:ring-ios-blue"
-                              >
-                                {componentCategories.map((c) => (
-                                  <option key={c.id} value={c.label}>
-                                    {c.label}
-                                  </option>
-                                ))}
-                              </select>
+                                placeholder="Category…"
+                              />
                             </td>
                             <td className="py-2.5 px-3">
                               <input
