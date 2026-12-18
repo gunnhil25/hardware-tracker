@@ -143,6 +143,23 @@ export function createNodesRouter(db: DatabaseSync): Router {
     res.status(204).end();
   });
 
+  router.post('/nodes/reorder', (req, res) => {
+    const { orderedIds } = req.body ?? {};
+    if (!Array.isArray(orderedIds)) {
+      res.status(400).json({ error: 'orderedIds array is required' });
+      return;
+    }
+
+    const stmt = db.prepare('UPDATE nodes SET sort_order = ? WHERE id = ?');
+    orderedIds.forEach((nodeId, index) => {
+      if (typeof nodeId === 'string') {
+        stmt.run(index, nodeId);
+      }
+    });
+
+    res.json({ ok: true });
+  });
+
   router.post('/nodes/:id/components', (req, res) => {
     const node = db.prepare('SELECT id FROM nodes WHERE id = ?').get(req.params.id);
     if (!node) {

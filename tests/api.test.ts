@@ -61,6 +61,22 @@ describe('Hardware Tracker API', () => {
     expect(updRes.body.node_role).toBe('Core OPNsense Firewall');
   });
 
+  it('reorders hardware nodes and persists sort_order', async () => {
+    const n1 = await request(app).post('/api/nodes').send({ name: 'Node A' });
+    const n2 = await request(app).post('/api/nodes').send({ name: 'Node B' });
+    expect(n1.status).toBe(201);
+    expect(n2.status).toBe(201);
+
+    const reorderRes = await request(app)
+      .post('/api/nodes/reorder')
+      .send({ orderedIds: [n2.body.id, n1.body.id] });
+    expect(reorderRes.status).toBe(200);
+
+    const listRes = await request(app).get('/api/nodes');
+    expect(listRes.status).toBe(200);
+    expect(listRes.body.map((n: { name: string }) => n.name)).toEqual(['Node B', 'Node A']);
+  });
+
   it('supports custom options creation and custom field definitions', async () => {
     const optRes = await request(app)
       .post('/api/options')

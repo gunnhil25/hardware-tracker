@@ -11,6 +11,7 @@ import {
   MapPin,
   Network,
   Monitor,
+  GripVertical,
 } from 'lucide-react';
 import { api } from '../api/client';
 import type { HardwareNode, NodeComponent } from '../types';
@@ -36,6 +37,11 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
 
   // Quick-add inline component state per node
   const [quickAdd, setQuickAdd] = useState<Record<string, { category: string; model_spec: string; summary: string }>>({});
+
+  // Drag-and-drop node reordering state
+  const [dragReadyId, setDragReadyId] = useState<string | null>(null);
+  const [draggingNodeId, setDraggingNodeId] = useState<string | null>(null);
+  const [dragOverNodeId, setDragOverNodeId] = useState<string | null>(null);
 
   // Modals
   const [nodeSheetOpen, setNodeSheetOpen] = useState(false);
@@ -186,6 +192,31 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
     );
   };
 
+  const handleNodeDrop = async (targetNodeId: string) => {
+    const sourceId = draggingNodeId;
+    setDragReadyId(null);
+    setDraggingNodeId(null);
+    setDragOverNodeId(null);
+
+    if (!sourceId || sourceId === targetNodeId) return;
+    const fromIdx = nodes.findIndex((n) => n.id === sourceId);
+    const toIdx = nodes.findIndex((n) => n.id === targetNodeId);
+    if (fromIdx === -1 || toIdx === -1) return;
+
+    const next = [...nodes];
+    const [moved] = next.splice(fromIdx, 1);
+    next.splice(toIdx, 0, moved);
+    setNodes(next);
+
+    try {
+      await api.reorderNodes(next.map((n) => n.id));
+      onDataChanged();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save node order', 'error');
+      await loadNodes();
+    }
+  };
+
   return (
     <div className="pb-24 md:pb-10">
       <PageHeader
@@ -288,11 +319,49 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
                 summary: '',
               };
 
+              const isDragging = draggingNodeId === node.id;
+              const isDragOver = dragOverNodeId === node.id && draggingNodeId !== node.id;
+
               return (
-                <div key={node.id} className="ios-card overflow-hidden">
+                <div
+                  key={node.id}
+                  draggable={dragReadyId === node.id}
+                  onDragStart={(e) => {
+                    setDraggingNodeId(node.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.dataTransfer.setData('text/plain', node.id);
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (draggingNodeId && draggingNodeId !== node.id && dragOverNodeId !== node.id) {
+                      setDragOverNodeId(node.id);
+                    }
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleNodeDrop(node.id);
+                  }}
+                  onDragEnd={() => {
+                    setDragReadyId(null);
+                    setDraggingNodeId(null);
+                    setDragOverNodeId(null);
+                  }}
+                  className={`ios-card overflow-hidden transition-all duration-150 ${
+                    isDragging ? 'opacity-50 scale-[0.99]' : ''
+                  } ${isDragOver ? 'ring-2 ring-ios-blue ring-offset-2 ring-offset-ios-bg' : ''}`}
+                >
                   {/* Node Card Header */}
                   <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-ios-separator bg-ios-surface">
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        onMouseDown={() => setDragReadyId(node.id)}
+                        onMouseUp={() => setDragReadyId(null)}
+                        title="Drag to reorder node"
+                        className="rounded-lg p-1 text-ios-tertiary hover:text-ios-label hover:bg-ios-fill cursor-grab active:cursor-grabbing select-none"
+                      >
+                        <GripVertical className="h-5 w-5" />
+                      </div>
                       <button
                         type="button"
                         onClick={() => setCollapsed((p) => ({ ...p, [node.id]: !isCollapsed }))}

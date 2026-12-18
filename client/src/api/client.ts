@@ -41,6 +41,11 @@ export const api = {
   updateNode: (id: string, data: Partial<HardwareNode>) =>
     request<HardwareNode>(`/api/nodes/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteNode: (id: string) => request<void>(`/api/nodes/${id}`, { method: 'DELETE' }),
+  reorderNodes: (orderedIds: string[]) =>
+    request<{ ok: boolean }>('/api/nodes/reorder', {
+      method: 'POST',
+      body: JSON.stringify({ orderedIds }),
+    }),
 
   createComponent: (nodeId: string, data: Partial<NodeComponent>) =>
     request<NodeComponent>(`/api/nodes/${nodeId}/components`, { method: 'POST', body: JSON.stringify(data) }),
