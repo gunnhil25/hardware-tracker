@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Check,
   ChevronDown,
   ChevronRight,
+  Copy,
   Edit3,
   Plus,
   Server,
@@ -12,29 +14,51 @@ import {
   Network,
   Monitor,
   GripVertical,
+  Receipt,
 } from 'lucide-react';
 import { api } from '../api/client';
-import type { HardwareNode, NodeComponent } from '../types';
+import type { HardwareNode, NodeComponent, Transaction } from '../types';
+import { copyTextToClipboard, formatNodeSpecsForCopy } from '../utils/hardwareCopy';
 import { useSettings } from '../contexts/SettingsContext';
 import { useToast } from '../contexts/ToastContext';
 import { PageHeader } from '../components/layout/PageHeader';
 import { IOSBadge } from '../components/ios/IOSBadge';
 import { IOSConfirmDialog } from '../components/ios/IOSConfirmDialog';
+import { IOSSelect } from '../components/ios/IOSSelect';
 import { CreatableSelect } from '../components/ios/CreatableSelect';
 import { NodeFormSheet } from '../components/hardware/NodeFormSheet';
 import { ComponentFormSheet } from '../components/hardware/ComponentFormSheet';
 
 interface HardwarePageProps {
   onDataChanged: () => void;
+  highlightedNodeId?: string | null;
+  onClearHighlight?: () => void;
+  onOpenHistory?: () => void;
 }
 
-export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => {
+export const HardwarePage: React.FC<HardwarePageProps> = ({
+  onDataChanged,
+  highlightedNodeId,
+  onClearHighlight,
+  onOpenHistory,
+}) => {
   const [nodes, setNodes] = useState<HardwareNode[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState<string>('All');
   const [statusFilter, setStatusFilter] = useState<string>('All');
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [copiedNodeId, setCopiedNodeId] = useState<string | null>(null);
+  const copyTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current !== null) {
+        window.clearTimeout(copyTimeoutRef.current);
+      }
+    };
+  }, []);
 
   // Quick-add inline component state per node
   const [quickAdd, setQuickAdd] = useState<Record<string, { category: string; model_spec: string; summary: string }>>({});
@@ -52,15 +76,16 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
   const [confirmDeleteNode, setConfirmDeleteNode] = useState<HardwareNode | null>(null);
   const [confirmDeleteComp, setConfirmDeleteComp] = useState<NodeComponent | null>(null);
 
-  const { getOptionsForScope, getOptionColor, settings } = useSettings();
+  const { getOptionsForScope, getOptionColor, settings, formatCurrency } = useSettings();
   const { showToast } = useToast();
   const compact = settings.compact_tables === 'true';
 
   const loadNodes = async () => {
     setLoading(true);
     try {
-      const data = await api.getNodes();
+      const [data, txList] = await Promise.all([api.getNodes(), api.getTransactions()]);
       setNodes(data);
+      setTransactions(txList);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load nodes', 'error');
     } finally {
@@ -71,6 +96,18 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
   useEffect(() => {
     loadNodes();
   }, []);
+
+  useEffect(() => {
+    if (!highlightedNodeId || loading) return;
+    const el = document.getElementById(`node-card-${highlightedNodeId}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    const timer = setTimeout(() => {
+      onClearHighlight?.();
+    }, 2400);
+    return () => clearTimeout(timer);
+  }, [highlightedNodeId, loading, onClearHighlight]);
 
   const nodeTypes = getOptionsForScope('node_type');
   const nodeStatuses = getOptionsForScope('node_status');
@@ -101,6 +138,22 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
     });
   }, [nodes, search, typeFilter, statusFilter]);
 
+  const handleCopyNode = async (node: HardwareNode) => {
+    try {
+      await copyTextToClipboard(formatNodeSpecsForCopy(node));
+      setCopiedNodeId(node.id);
+      if (copyTimeoutRef.current !== null) {
+        window.clearTimeout(copyTimeoutRef.current);
+      }
+      copyTimeoutRef.current = window.setTimeout(() => {
+        setCopiedNodeId((curr) => (curr === node.id ? null : curr));
+      }, 2000);
+      showToast(`Copied "${node.name}" specs`);
+    } catch {
+      showToast('Failed to copy to clipboard', 'error');
+    }
+  };
+
   const handleSaveNode = async (payload: Partial<HardwareNode>) => {
     if (editingNode) {
       const updated = await api.updateNode(editingNode.id, payload);
@@ -123,25 +176,36 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
     onDataChanged();
   };
 
-  const handleSaveComponent = async (payload: Partial<NodeComponent>) => {
+  const handleSaveComponent = async (
+    payload: Partial<NodeComponent> & {
+      linked_transaction_id?: string | null;
+      linked_transaction_ids?: string[];
+      linked_subitem_ids?: string[];
+    }
+  ) => {
     if (!compSheetNode) return;
     if (editingComp) {
-      const updated = await api.updateComponent(editingComp.id, payload);
-      setNodes((prev) =>
-        prev.map((n) =>
-          n.id === compSheetNode.id
-            ? { ...n, components: n.components.map((c) => (c.id === updated.id ? updated : c)) }
-            : n
-        )
-      );
+      await api.updateComponent(editingComp.id, payload);
       showToast('Component updated');
     } else {
-      const created = await api.createComponent(compSheetNode.id, payload);
-      setNodes((prev) =>
-        prev.map((n) => (n.id === compSheetNode.id ? { ...n, components: [...n.components, created] } : n))
-      );
+      await api.createComponent(compSheetNode.id, payload);
       showToast('Component added');
     }
+    await loadNodes();
+    onDataChanged();
+  };
+
+  const handleLinkNodeTransaction = async (txId: string, nodeId: string | null) => {
+    await api.updateTransaction(txId, {
+      linked_node_id: nodeId,
+      linked_component_id: null,
+    });
+    await loadNodes();
+    if (editingNode) {
+      const refreshed = (await api.getNodes()).find((n) => n.id === editingNode.id) ?? null;
+      setEditingNode(refreshed);
+    }
+    showToast(nodeId ? 'Purchase linked to node' : 'Purchase unlinked');
     onDataChanged();
   };
 
@@ -233,7 +297,7 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
         }}
       />
 
-      <div className="mx-auto max-w-6xl px-4 sm:px-8 pt-5 space-y-5">
+      <div className="mx-auto max-w-[1680px] px-4 sm:px-8 pt-5 space-y-5">
         {/* Filter Pills */}
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -267,18 +331,15 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
           })}
 
           <div className="ml-auto flex items-center gap-2">
-            <select
+            <IOSSelect
+              pill
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="rounded-full bg-ios-surface border border-ios-separator px-3.5 py-1.5 text-[13px] font-medium text-ios-label focus:outline-none focus:ring-2 focus:ring-ios-blue"
-            >
-              <option value="All">All Statuses</option>
-              {nodeStatuses.map((s) => (
-                <option key={s.id} value={s.label}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
+              onChange={setStatusFilter}
+              options={[
+                { value: 'All', label: 'All Statuses' },
+                ...nodeStatuses.map((s) => ({ value: s.label, label: s.label })),
+              ]}
+            />
           </div>
         </div>
 
@@ -322,10 +383,12 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
 
               const isDragging = draggingNodeId === node.id;
               const isDragOver = dragOverNodeId === node.id && draggingNodeId !== node.id;
+              const isHighlighted = highlightedNodeId === node.id;
 
               return (
                 <div
                   key={node.id}
+                  id={`node-card-${node.id}`}
                   draggable={dragReadyId === node.id}
                   onDragStart={(e) => {
                     setDraggingNodeId(node.id);
@@ -348,9 +411,13 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
                     setDraggingNodeId(null);
                     setDragOverNodeId(null);
                   }}
-                  className={`ios-card overflow-hidden transition-all duration-150 ${
+                  className={`ios-card overflow-hidden transition-all duration-200 ${
                     isDragging ? 'opacity-50 scale-[0.99]' : ''
-                  } ${isDragOver ? 'ring-2 ring-ios-blue ring-offset-2 ring-offset-ios-bg' : ''}`}
+                  } ${
+                    isDragOver || isHighlighted
+                      ? 'ring-2 ring-ios-blue ring-offset-2 ring-offset-ios-bg'
+                      : ''
+                  }`}
                 >
                   {/* Node Card Header */}
                   <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b border-ios-separator bg-ios-surface">
@@ -389,6 +456,15 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
                             color={getOptionColor('node_status', node.status)}
                             dot
                           />
+                          {(node.total_linked_cost ?? 0) > 0 && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-full bg-ios-green/15 px-2.5 py-0.5 text-[12px] font-semibold tabular-nums text-ios-green"
+                              title="Total cost of linked purchases"
+                            >
+                              <Receipt className="h-3 w-3" />
+                              {formatCurrency(node.total_linked_cost)}
+                            </span>
+                          )}
                         </div>
 
                         <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ios-secondary">
@@ -426,6 +502,19 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
                       >
                         <Plus className="h-3.5 w-3.5" />
                         Component
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyNode(node)}
+                        title="Copy node and components"
+                        aria-label={`Copy ${node.name} specs`}
+                        className="rounded-full p-2 text-ios-secondary hover:bg-ios-fill hover:text-ios-label ios-press"
+                      >
+                        {copiedNodeId === node.id ? (
+                          <Check className="h-4 w-4 text-ios-green" />
+                        ) : (
+                          <Copy className="h-4 w-4" />
+                        )}
                       </button>
                       <button
                         type="button"
@@ -468,13 +557,13 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
                   {/* Component Table */}
                   {!isCollapsed && (
                     <div className="overflow-x-auto">
-                      <table className="w-full text-left border-collapse">
+                      <table className="w-full min-w-[780px] text-left border-collapse">
                         <thead>
                           <tr className="border-b border-ios-separator text-[11px] font-semibold uppercase tracking-wider text-ios-secondary bg-ios-fill/25">
-                            <th className="py-2.5 pl-5 pr-3 w-44">Category</th>
-                            <th className="py-2.5 px-3">Model / Description</th>
-                            <th className="py-2.5 px-3 w-48">Summary</th>
-                            <th className="py-2.5 pl-3 pr-5 w-28 text-right">Actions</th>
+                            <th className="py-2.5 pl-5 pr-3 w-52 whitespace-nowrap">Category</th>
+                            <th className="py-2.5 px-3 min-w-[320px]">Model / Description</th>
+                            <th className="py-2.5 px-3 min-w-[200px]">Summary</th>
+                            <th className="py-2.5 pl-3 pr-5 w-32 text-right whitespace-nowrap">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-ios-separator">
@@ -494,6 +583,17 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
                                       ×{comp.quantity}
                                     </span>
                                   )}
+                                  {comp.linked_subitems?.map((sub) => (
+                                    <button
+                                      key={sub.id}
+                                      type="button"
+                                      onClick={() => onOpenHistory?.()}
+                                      title={`Part "${sub.name}" from bundle "${sub.bundle_name}" (${formatCurrency(sub.bundle_cost)})`}
+                                      className="inline-flex items-center gap-1 rounded-[8px] bg-ios-indigo/15 px-2 py-1 text-[12px] font-medium text-ios-indigo hover:bg-ios-indigo/25 ios-press"
+                                    >
+                                      From: {sub.bundle_name}
+                                    </button>
+                                  ))}
                                 </div>
                               </td>
                               <td className={`${compact ? 'py-2' : 'py-3'} px-3 align-middle text-[14px] text-ios-label`}>
@@ -512,13 +612,47 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
                                 )}
                               </td>
                               <td className={`${compact ? 'py-2' : 'py-3'} px-3 align-middle`}>
-                                {comp.summary ? (
-                                  <span className="inline-flex items-center rounded-[8px] bg-ios-blue/10 px-2.5 py-1 text-[13px] font-semibold text-ios-blue tabular-nums">
-                                    {comp.summary}
-                                  </span>
-                                ) : (
-                                  <span className="text-ios-tertiary text-[13px]">—</span>
-                                )}
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {comp.summary ? (
+                                    <span className="inline-flex items-center rounded-[8px] bg-ios-blue/10 px-2.5 py-1 text-[13px] font-semibold text-ios-blue tabular-nums">
+                                      {comp.summary}
+                                    </span>
+                                  ) : (
+                                    <span className="text-ios-tertiary text-[13px]">—</span>
+                                  )}
+                                  {comp.linked_transactions && comp.linked_transactions.length > 0 && (() => {
+                                    const sum = comp.linked_transactions.reduce((acc, t) => acc + t.cost, 0);
+                                    const tooltip = comp.linked_transactions
+                                      .map((t) => `${t.item_name} (${formatCurrency(t.cost)}${t.purchase_date ? ` · ${t.purchase_date}` : ''})`)
+                                      .join('\n');
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={() => onOpenHistory?.()}
+                                        title={tooltip}
+                                        className="inline-flex items-center gap-1 rounded-[8px] bg-ios-green/15 px-2 py-1 text-[12px] font-semibold tabular-nums text-ios-green hover:bg-ios-green/25 ios-press"
+                                      >
+                                        <span>{formatCurrency(sum)}</span>
+                                        {comp.linked_transactions.length > 1 && (
+                                          <span className="text-[10px] opacity-80">
+                                            ({comp.linked_transactions.length})
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })()}
+                                  {comp.linked_subitems?.map((sub) => (
+                                    <button
+                                      key={sub.id}
+                                      type="button"
+                                      onClick={() => onOpenHistory?.()}
+                                      title={`Part "${sub.name}" from bundle "${sub.bundle_name}" (${formatCurrency(sub.bundle_cost)})`}
+                                      className="inline-flex items-center gap-1 rounded-[8px] bg-ios-indigo/15 px-2 py-1 text-[12px] font-medium text-ios-indigo hover:bg-ios-indigo/25 ios-press"
+                                    >
+                                      From: {sub.bundle_name}
+                                    </button>
+                                  ))}
+                                </div>
                               </td>
                               <td className={`${compact ? 'py-2' : 'py-3'} pl-3 pr-5 align-middle text-right`}>
                                 <div className="inline-flex items-center gap-0.5 opacity-70 group-hover:opacity-100">
@@ -559,6 +693,17 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
+                                  {comp.linked_subitems?.map((sub) => (
+                                    <button
+                                      key={sub.id}
+                                      type="button"
+                                      onClick={() => onOpenHistory?.()}
+                                      title={`Part "${sub.name}" from bundle "${sub.bundle_name}" (${formatCurrency(sub.bundle_cost)})`}
+                                      className="inline-flex items-center gap-1 rounded-[8px] bg-ios-indigo/15 px-2 py-1 text-[12px] font-medium text-ios-indigo hover:bg-ios-indigo/25 ios-press"
+                                    >
+                                      From: {sub.bundle_name}
+                                    </button>
+                                  ))}
                                 </div>
                               </td>
                             </tr>
@@ -640,6 +785,8 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
       <NodeFormSheet
         open={nodeSheetOpen}
         initialNode={editingNode}
+        transactions={transactions}
+        onLinkTransaction={handleLinkNodeTransaction}
         onClose={() => setNodeSheetOpen(false)}
         onSave={handleSaveNode}
       />
@@ -648,6 +795,7 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({ onDataChanged }) => 
         open={!!compSheetNode}
         nodeName={compSheetNode?.name ?? ''}
         initialComponent={editingComp}
+        transactions={transactions}
         onClose={() => {
           setCompSheetNode(null);
           setEditingComp(null);

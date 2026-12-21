@@ -192,6 +192,23 @@ export function initializeSchema(db: DatabaseSync): void {
       updated_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS transaction_subitems (
+      id TEXT PRIMARY KEY,
+      transaction_id TEXT NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'CPU',
+      quantity INTEGER NOT NULL DEFAULT 1,
+      sold_price REAL,
+      sold_date TEXT NOT NULL DEFAULT '',
+      buyer_notes TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'Owned',
+      linked_node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+      linked_component_id TEXT REFERENCES node_components(id) ON DELETE SET NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS node_components (
       id TEXT PRIMARY KEY,
       node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
@@ -200,6 +217,23 @@ export function initializeSchema(db: DatabaseSync): void {
       summary TEXT NOT NULL DEFAULT '',
       quantity INTEGER NOT NULL DEFAULT 1,
       custom_fields TEXT NOT NULL DEFAULT '[]',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS transaction_subitems (
+      id TEXT PRIMARY KEY,
+      transaction_id TEXT NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'CPU',
+      quantity INTEGER NOT NULL DEFAULT 1,
+      sold_price REAL,
+      sold_date TEXT NOT NULL DEFAULT '',
+      buyer_notes TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'Owned',
+      linked_node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+      linked_component_id TEXT REFERENCES node_components(id) ON DELETE SET NULL,
       sort_order INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -217,7 +251,27 @@ export function initializeSchema(db: DatabaseSync): void {
       vendor TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'Owned',
       description TEXT NOT NULL DEFAULT '',
+      linked_node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+      linked_component_id TEXT REFERENCES node_components(id) ON DELETE SET NULL,
       custom_fields TEXT NOT NULL DEFAULT '[]',
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS transaction_subitems (
+      id TEXT PRIMARY KEY,
+      transaction_id TEXT NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'CPU',
+      quantity INTEGER NOT NULL DEFAULT 1,
+      sold_price REAL,
+      sold_date TEXT NOT NULL DEFAULT '',
+      buyer_notes TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'Owned',
+      linked_node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+      linked_component_id TEXT REFERENCES node_components(id) ON DELETE SET NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
@@ -232,6 +286,8 @@ export function initializeSchema(db: DatabaseSync): void {
       capacity_label TEXT NOT NULL DEFAULT '',
       serial_number TEXT NOT NULL DEFAULT '',
       assigned_node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL,
+      linked_transaction_id TEXT REFERENCES transactions(id) ON DELETE SET NULL,
+      linked_subitem_id TEXT REFERENCES transaction_subitems(id) ON DELETE SET NULL,
       status TEXT NOT NULL DEFAULT 'In Use',
       description TEXT NOT NULL DEFAULT '',
       custom_fields TEXT NOT NULL DEFAULT '[]',
@@ -282,6 +338,32 @@ export function initializeSchema(db: DatabaseSync): void {
   const nodeCols = db.prepare('PRAGMA table_info(nodes)').all() as Array<{ name: string }>;
   if (!nodeCols.some((c) => c.name === 'node_role')) {
     db.exec("ALTER TABLE nodes ADD COLUMN node_role TEXT NOT NULL DEFAULT ''");
+  }
+
+  const txCols = db.prepare('PRAGMA table_info(transactions)').all() as Array<{ name: string }>;
+  if (!txCols.some((c) => c.name === 'linked_node_id')) {
+    db.exec('ALTER TABLE transactions ADD COLUMN linked_node_id TEXT REFERENCES nodes(id) ON DELETE SET NULL');
+  }
+  if (!txCols.some((c) => c.name === 'linked_component_id')) {
+    db.exec('ALTER TABLE transactions ADD COLUMN linked_component_id TEXT REFERENCES node_components(id) ON DELETE SET NULL');
+  }
+  if (!txCols.some((c) => c.name === 'sort_order')) {
+    db.exec('ALTER TABLE transactions ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0');
+    const existingTx = db
+      .prepare('SELECT id FROM transactions ORDER BY created_at ASC, rowid ASC')
+      .all() as Array<{ id: string }>;
+    const updateOrder = db.prepare('UPDATE transactions SET sort_order = ? WHERE id = ?');
+    existingTx.forEach((row, idx) => {
+      updateOrder.run(idx, row.id);
+    });
+  }
+
+  const driveCols = db.prepare('PRAGMA table_info(drives)').all() as Array<{ name: string }>;
+  if (!driveCols.some((c) => c.name === 'linked_transaction_id')) {
+    db.exec('ALTER TABLE drives ADD COLUMN linked_transaction_id TEXT REFERENCES transactions(id) ON DELETE SET NULL');
+  }
+  if (!driveCols.some((c) => c.name === 'linked_subitem_id')) {
+    db.exec('ALTER TABLE drives ADD COLUMN linked_subitem_id TEXT REFERENCES transaction_subitems(id) ON DELETE SET NULL');
   }
 }
 

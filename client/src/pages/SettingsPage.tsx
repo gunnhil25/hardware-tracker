@@ -8,6 +8,7 @@ import { useToast } from '../contexts/ToastContext';
 import { PageHeader } from '../components/layout/PageHeader';
 import { IOSSegmentedControl } from '../components/ios/IOSSegmentedControl';
 import { IOSSwitch } from '../components/ios/IOSSwitch';
+import { IOSSelect } from '../components/ios/IOSSelect';
 import { IOSConfirmDialog } from '../components/ios/IOSConfirmDialog';
 
 interface SettingsPageProps {
@@ -147,9 +148,10 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDataChanged }) => 
       <PageHeader
         title="Settings"
         subtitle="Customize appearance, categories, reusable custom variables, and backups."
+        maxWidthClass="max-w-5xl"
       />
 
-      <div className="mx-auto max-w-4xl px-4 sm:px-8 pt-6 space-y-7">
+      <div className="mx-auto max-w-5xl px-4 sm:px-8 pt-6 space-y-7">
         {/* Appearance & Preferences */}
         <section className="space-y-2">
           <h2 className="px-2 text-[12px] font-semibold uppercase tracking-wider text-ios-secondary">
@@ -328,16 +330,16 @@ export const SettingsPage: React.FC<SettingsPageProps> = ({ onDataChanged }) => 
                 placeholder="Variable name (e.g. Idle Power)"
                 className="sm:col-span-2 rounded-[12px] bg-ios-fill px-3.5 py-2 text-[14px] text-ios-label placeholder:text-ios-tertiary focus:outline-none focus:ring-2 focus:ring-ios-blue"
               />
-              <select
+              <IOSSelect
                 value={newFieldType}
-                onChange={(e) => setNewFieldType(e.target.value as CustomFieldDef['field_type'])}
-                className="rounded-[12px] bg-ios-fill px-3 py-2 text-[14px] text-ios-label focus:outline-none focus:ring-2 focus:ring-ios-blue"
-              >
-                <option value="text">Text</option>
-                <option value="number">Number</option>
-                <option value="date">Date</option>
-                <option value="url">URL</option>
-              </select>
+                onChange={(val) => setNewFieldType(val as CustomFieldDef['field_type'])}
+                options={[
+                  { value: 'text', label: 'Text' },
+                  { value: 'number', label: 'Number' },
+                  { value: 'date', label: 'Date' },
+                  { value: 'url', label: 'URL' },
+                ]}
+              />
               <div className="flex gap-2">
                 <input
                   type="text"

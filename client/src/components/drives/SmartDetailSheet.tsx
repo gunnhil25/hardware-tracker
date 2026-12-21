@@ -3,6 +3,7 @@ import { Trash2, Thermometer, Clock, RotateCw, ShieldCheck } from 'lucide-react'
 import { api } from '../../api/client';
 import type { SmartSnapshot, StorageDrive } from '../../types';
 import { IOSSheet } from '../ios/IOSSheet';
+import { IOSSelect } from '../ios/IOSSelect';
 import { IOSBadge } from '../ios/IOSBadge';
 import { useToast } from '../../contexts/ToastContext';
 
@@ -70,30 +71,34 @@ export const SmartDetailSheet: React.FC<SmartDetailSheetProps> = ({
         </div>
       ) : active ? (
         <div className="space-y-4">
-          {/* Snapshot selector if multiple */}
-          {snapshots.length > 1 && (
-            <div className="flex items-center justify-between gap-2">
-              <select
+          {/* Snapshot selector / info & delete */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            {snapshots.length > 1 ? (
+              <IOSSelect
+                className="flex-1 min-w-[220px]"
                 value={active.id}
-                onChange={(e) => setSelectedId(e.target.value)}
-                className="flex-1 rounded-[12px] bg-ios-surface border border-ios-separator px-3.5 py-2 text-[13px] text-ios-label focus:outline-none focus:ring-2 focus:ring-ios-blue"
-              >
-                {snapshots.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {new Date(s.recorded_at).toLocaleString()} — {s.health_status} ({s.raw_format})
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                onClick={() => handleDeleteSnap(active.id)}
-                className="rounded-[12px] p-2 text-ios-red hover:bg-ios-red/10 ios-press"
-                aria-label="Delete snapshot"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          )}
+                onChange={setSelectedId}
+                options={snapshots.map((s) => ({
+                  value: s.id,
+                  label: `${new Date(s.recorded_at).toLocaleString()} — ${s.health_status}`,
+                  sublabel: s.raw_format,
+                }))}
+              />
+            ) : (
+              <div className="text-[12px] text-ios-secondary">
+                Recorded {new Date(active.recorded_at).toLocaleString()} · {active.raw_format}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => handleDeleteSnap(active.id)}
+              className="inline-flex items-center gap-1.5 rounded-full bg-ios-red/10 px-3 py-1.5 text-[12px] font-semibold text-ios-red hover:bg-ios-red/20 ios-press"
+              aria-label="Delete snapshot"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete Snapshot</span>
+            </button>
+          </div>
 
           {/* Key Vitals */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

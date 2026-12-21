@@ -32,13 +32,110 @@ interface ComponentRow {
   updated_at: string;
 }
 
-function formatNode(n: NodeRow, components: ComponentRow[]) {
+interface LinkedTxRow {
+  id: string;
+  item_name: string;
+  cost: number;
+  quantity: number;
+  sold_price: number | null;
+  purchase_date: string;
+  vendor: string;
+  status: string;
+  linked_node_id: string | null;
+  linked_component_id: string | null;
+}
+
+interface LinkedSubitemRow {
+  id: string;
+  transaction_id: string;
+  name: string;
+  category: string;
+  quantity: number;
+  status: string;
+  linked_node_id: string | null;
+  linked_component_id: string | null;
+  bundle_name: string;
+  bundle_cost: number;
+  purchase_date: string;
+  vendor: string;
+}
+
+function getLinkedTransactionsForComponent(db: DatabaseSync, compId: string): LinkedTxRow[] {
+  return db
+    .prepare(`
+      SELECT id, item_name, cost, quantity, sold_price, purchase_date, vendor, status, linked_node_id, linked_component_id
+      FROM transactions
+      WHERE linked_component_id = ?
+    `)
+    .all(compId) as unknown as LinkedTxRow[];
+}
+
+function getLinkedSubitemsForComponent(db: DatabaseSync, compId: string): LinkedSubitemRow[] {
+  return db
+    .prepare(`
+      SELECT s.id, s.transaction_id, s.name, s.category, s.quantity, s.status,
+        s.linked_node_id, s.linked_component_id,
+        t.item_name as bundle_name, t.cost as bundle_cost, t.purchase_date, t.vendor
+      FROM transaction_subitems s
+      JOIN transactions t ON s.transaction_id = t.id
+      WHERE s.linked_component_id = ?
+    `)
+    .all(compId) as unknown as LinkedSubitemRow[];
+}
+
+function formatNode(
+  n: NodeRow,
+  components: ComponentRow[],
+  allLinkedTx: LinkedTxRow[],
+  allLinkedSubitems: LinkedSubitemRow[]
+) {
+  const byComp = new Map<string, LinkedTxRow[]>();
+  const nodeLevelTx: LinkedTxRow[] = [];
+  const uniqueNodeTx = new Map<string, LinkedTxRow>();
+
+  for (const tx of allLinkedTx) {
+    if (tx.linked_node_id === n.id) {
+      uniqueNodeTx.set(tx.id, tx);
+      if (!tx.linked_component_id) {
+        nodeLevelTx.push(tx);
+      }
+    }
+    if (tx.linked_component_id) {
+      const list = byComp.get(tx.linked_component_id) ?? [];
+      list.push(tx);
+      byComp.set(tx.linked_component_id, list);
+    }
+  }
+
+  const subByComp = new Map<string, LinkedSubitemRow[]>();
+  const nodeLevelSubs: LinkedSubitemRow[] = [];
+  for (const s of allLinkedSubitems) {
+    if (s.linked_node_id === n.id && !s.linked_component_id) {
+      nodeLevelSubs.push(s);
+    }
+    if (s.linked_component_id) {
+      const list = subByComp.get(s.linked_component_id) ?? [];
+      list.push(s);
+      subByComp.set(s.linked_component_id, list);
+    }
+  }
+
+  let totalLinkedCost = 0;
+  for (const tx of uniqueNodeTx.values()) {
+    totalLinkedCost += tx.cost || 0;
+  }
+
   return {
     ...n,
     custom_fields: safeJsonParse<CustomFieldItem[]>(n.custom_fields, []),
+    linked_transactions: nodeLevelTx,
+    linked_subitems: nodeLevelSubs,
+    total_linked_cost: totalLinkedCost,
     components: components.map((c) => ({
       ...c,
       custom_fields: safeJsonParse<CustomFieldItem[]>(c.custom_fields, []),
+      linked_transactions: byComp.get(c.id) ?? [],
+      linked_subitems: subByComp.get(c.id) ?? [],
     })),
   };
 }
@@ -55,6 +152,25 @@ export function createNodesRouter(db: DatabaseSync): Router {
       .prepare('SELECT * FROM node_components ORDER BY sort_order ASC, created_at ASC')
       .all() as unknown as ComponentRow[];
 
+    const linkedTx = db
+      .prepare(`
+        SELECT id, item_name, cost, quantity, sold_price, purchase_date, vendor, status, linked_node_id, linked_component_id
+        FROM transactions
+        WHERE linked_node_id IS NOT NULL OR linked_component_id IS NOT NULL
+      `)
+      .all() as unknown as LinkedTxRow[];
+
+    const linkedSubs = db
+      .prepare(`
+        SELECT s.id, s.transaction_id, s.name, s.category, s.quantity, s.status,
+          s.linked_node_id, s.linked_component_id,
+          t.item_name as bundle_name, t.cost as bundle_cost, t.purchase_date, t.vendor
+        FROM transaction_subitems s
+        JOIN transactions t ON s.transaction_id = t.id
+        WHERE s.linked_node_id IS NOT NULL OR s.linked_component_id IS NOT NULL
+      `)
+      .all() as unknown as LinkedSubitemRow[];
+
     const byNode = new Map<string, ComponentRow[]>();
     for (const c of components) {
       const list = byNode.get(c.node_id) ?? [];
@@ -62,7 +178,7 @@ export function createNodesRouter(db: DatabaseSync): Router {
       byNode.set(c.node_id, list);
     }
 
-    res.json(nodes.map((n) => formatNode(n, byNode.get(n.id) ?? [])));
+    res.json(nodes.map((n) => formatNode(n, byNode.get(n.id) ?? [], linkedTx, linkedSubs)));
   });
 
   router.post('/nodes', (req, res) => {
@@ -96,7 +212,7 @@ export function createNodesRouter(db: DatabaseSync): Router {
     );
 
     const created = db.prepare('SELECT * FROM nodes WHERE id = ?').get(id) as unknown as NodeRow;
-    res.status(201).json(formatNode(created, []));
+    res.status(201).json(formatNode(created, [], [], []));
   });
 
   router.put('/nodes/:id', (req, res) => {
@@ -131,7 +247,26 @@ export function createNodesRouter(db: DatabaseSync): Router {
     const comps = db
       .prepare('SELECT * FROM node_components WHERE node_id = ? ORDER BY sort_order ASC, created_at ASC')
       .all(req.params.id) as unknown as ComponentRow[];
-    res.json(formatNode(updated, comps));
+    const linkedTx = db
+      .prepare(`
+        SELECT id, item_name, cost, quantity, sold_price, purchase_date, vendor, status, linked_node_id, linked_component_id
+        FROM transactions
+        WHERE linked_node_id = ?
+      `)
+      .all(req.params.id) as unknown as LinkedTxRow[];
+
+    const linkedSubs = db
+      .prepare(`
+        SELECT s.id, s.transaction_id, s.name, s.category, s.quantity, s.status,
+          s.linked_node_id, s.linked_component_id,
+          t.item_name as bundle_name, t.cost as bundle_cost, t.purchase_date, t.vendor
+        FROM transaction_subitems s
+        JOIN transactions t ON s.transaction_id = t.id
+        WHERE s.linked_node_id = ?
+      `)
+      .all(req.params.id) as unknown as LinkedSubitemRow[];
+
+    res.json(formatNode(updated, comps, linkedTx, linkedSubs));
   });
 
   router.delete('/nodes/:id', (req, res) => {
@@ -167,7 +302,16 @@ export function createNodesRouter(db: DatabaseSync): Router {
       return;
     }
 
-    const { category, model_spec, summary, quantity, custom_fields } = req.body ?? {};
+    const {
+      category,
+      model_spec,
+      summary,
+      quantity,
+      custom_fields,
+      linked_transaction_id,
+      linked_transaction_ids,
+      linked_subitem_ids,
+    } = req.body ?? {};
     if (!category || typeof category !== 'string' || !category.trim()) {
       res.status(400).json({ error: 'Component category is required' });
       return;
@@ -195,10 +339,38 @@ export function createNodesRouter(db: DatabaseSync): Router {
       now
     );
 
+    if (Array.isArray(linked_transaction_ids)) {
+      const linkStmt = db.prepare('UPDATE transactions SET linked_node_id = ?, linked_component_id = ? WHERE id = ?');
+      for (const txId of linked_transaction_ids) {
+        if (typeof txId === 'string' && txId.trim()) {
+          linkStmt.run(req.params.id, id, txId.trim());
+        }
+      }
+    } else if (typeof linked_transaction_id === 'string' && linked_transaction_id.trim()) {
+      db.prepare('UPDATE transactions SET linked_node_id = ?, linked_component_id = ? WHERE id = ?').run(
+        req.params.id,
+        id,
+        linked_transaction_id.trim()
+      );
+    }
+
+    if (Array.isArray(linked_subitem_ids)) {
+      const linkSubStmt = db.prepare(
+        'UPDATE transaction_subitems SET linked_node_id = ?, linked_component_id = ? WHERE id = ?'
+      );
+      for (const subId of linked_subitem_ids) {
+        if (typeof subId === 'string' && subId.trim()) {
+          linkSubStmt.run(req.params.id, id, subId.trim());
+        }
+      }
+    }
+
     const created = db.prepare('SELECT * FROM node_components WHERE id = ?').get(id) as unknown as ComponentRow;
     res.status(201).json({
       ...created,
       custom_fields: safeJsonParse<CustomFieldItem[]>(created.custom_fields, []),
+      linked_transactions: getLinkedTransactionsForComponent(db, id),
+      linked_subitems: getLinkedSubitemsForComponent(db, id),
     });
   });
 
@@ -211,7 +383,16 @@ export function createNodesRouter(db: DatabaseSync): Router {
       return;
     }
 
-    const { category, model_spec, summary, quantity, custom_fields } = req.body ?? {};
+    const {
+      category,
+      model_spec,
+      summary,
+      quantity,
+      custom_fields,
+      linked_transaction_id,
+      linked_transaction_ids,
+      linked_subitem_ids,
+    } = req.body ?? {};
     const now = new Date().toISOString();
 
     db.prepare(`
@@ -228,10 +409,45 @@ export function createNodesRouter(db: DatabaseSync): Router {
       req.params.id
     );
 
+    if (Array.isArray(linked_transaction_ids)) {
+      db.prepare('UPDATE transactions SET linked_component_id = NULL WHERE linked_component_id = ?').run(req.params.id);
+      const linkStmt = db.prepare('UPDATE transactions SET linked_node_id = ?, linked_component_id = ? WHERE id = ?');
+      for (const txId of linked_transaction_ids) {
+        if (typeof txId === 'string' && txId.trim()) {
+          linkStmt.run(existing.node_id, req.params.id, txId.trim());
+        }
+      }
+    } else if (linked_transaction_id !== undefined) {
+      db.prepare('UPDATE transactions SET linked_component_id = NULL WHERE linked_component_id = ?').run(req.params.id);
+      if (typeof linked_transaction_id === 'string' && linked_transaction_id.trim()) {
+        db.prepare('UPDATE transactions SET linked_node_id = ?, linked_component_id = ? WHERE id = ?').run(
+          existing.node_id,
+          req.params.id,
+          linked_transaction_id.trim()
+        );
+      }
+    }
+
+    if (Array.isArray(linked_subitem_ids)) {
+      db.prepare('UPDATE transaction_subitems SET linked_component_id = NULL WHERE linked_component_id = ?').run(
+        req.params.id
+      );
+      const linkSubStmt = db.prepare(
+        'UPDATE transaction_subitems SET linked_node_id = ?, linked_component_id = ? WHERE id = ?'
+      );
+      for (const subId of linked_subitem_ids) {
+        if (typeof subId === 'string' && subId.trim()) {
+          linkSubStmt.run(existing.node_id, req.params.id, subId.trim());
+        }
+      }
+    }
+
     const updated = db.prepare('SELECT * FROM node_components WHERE id = ?').get(req.params.id) as unknown as ComponentRow;
     res.json({
       ...updated,
       custom_fields: safeJsonParse<CustomFieldItem[]>(updated.custom_fields, []),
+      linked_transactions: getLinkedTransactionsForComponent(db, req.params.id),
+      linked_subitems: getLinkedSubitemsForComponent(db, req.params.id),
     });
   });
 

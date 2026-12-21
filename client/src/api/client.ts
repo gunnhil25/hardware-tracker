@@ -5,9 +5,11 @@ import type {
   DashboardData,
   HardwareNode,
   NodeComponent,
+  SmartInspectResult,
   SmartSnapshot,
   StorageDrive,
   Transaction,
+  TransactionSubitem,
   WishlistItem,
 } from '../types';
 
@@ -47,9 +49,23 @@ export const api = {
       body: JSON.stringify({ orderedIds }),
     }),
 
-  createComponent: (nodeId: string, data: Partial<NodeComponent>) =>
+  createComponent: (
+    nodeId: string,
+    data: Partial<NodeComponent> & {
+      linked_transaction_id?: string | null;
+      linked_transaction_ids?: string[];
+      linked_subitem_ids?: string[];
+    }
+  ) =>
     request<NodeComponent>(`/api/nodes/${nodeId}/components`, { method: 'POST', body: JSON.stringify(data) }),
-  updateComponent: (id: string, data: Partial<NodeComponent>) =>
+  updateComponent: (
+    id: string,
+    data: Partial<NodeComponent> & {
+      linked_transaction_id?: string | null;
+      linked_transaction_ids?: string[];
+      linked_subitem_ids?: string[];
+    }
+  ) =>
     request<NodeComponent>(`/api/components/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteComponent: (id: string) => request<void>(`/api/components/${id}`, { method: 'DELETE' }),
   reorderComponents: (nodeId: string, orderedIds: string[]) =>
@@ -65,6 +81,23 @@ export const api = {
   updateTransaction: (id: string, data: Partial<Transaction>) =>
     request<Transaction>(`/api/transactions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteTransaction: (id: string) => request<void>(`/api/transactions/${id}`, { method: 'DELETE' }),
+  reorderTransactions: (orderedIds: string[]) =>
+    request<{ ok: boolean }>('/api/transactions/reorder', {
+      method: 'POST',
+      body: JSON.stringify({ orderedIds }),
+    }),
+  createSubitem: (txId: string, data: Partial<TransactionSubitem>) =>
+    request<TransactionSubitem>(`/api/transactions/${txId}/subitems`, {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+  updateSubitem: (subId: string, data: Partial<TransactionSubitem>) =>
+    request<TransactionSubitem>(`/api/transactions/subitems/${subId}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+  deleteSubitem: (subId: string) =>
+    request<void>(`/api/transactions/subitems/${subId}`, { method: 'DELETE' }),
 
   // Drives & SMART
   getDrives: () => request<StorageDrive[]>('/api/drives'),
@@ -74,10 +107,15 @@ export const api = {
     request<StorageDrive>(`/api/drives/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteDrive: (id: string) => request<void>(`/api/drives/${id}`, { method: 'DELETE' }),
   getDriveSmart: (driveId: string) => request<SmartSnapshot[]>(`/api/drives/${driveId}/smart`),
-  importDriveSmart: (driveId: string, rawPayload: string, autoFill: boolean) =>
+  inspectSmartPayload: (rawPayload: string, driveId?: string) =>
+    request<SmartInspectResult>('/api/smart/inspect', {
+      method: 'POST',
+      body: JSON.stringify({ rawPayload, driveId }),
+    }),
+  importDriveSmart: (driveId: string, rawPayload: string, autoFill: boolean, driveIndex?: number) =>
     request<SmartSnapshot>(`/api/drives/${driveId}/smart`, {
       method: 'POST',
-      body: JSON.stringify({ rawPayload, autoFill }),
+      body: JSON.stringify({ rawPayload, autoFill, driveIndex }),
     }),
   deleteSmartSnapshot: (id: string) => request<void>(`/api/smart/${id}`, { method: 'DELETE' }),
 

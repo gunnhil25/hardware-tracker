@@ -22,11 +22,17 @@ export function createDashboardRouter(db: DatabaseSync): Router {
       .prepare(`
         SELECT
           COUNT(*) as total_items,
-          COALESCE(SUM(cost * quantity), 0) as total_spent,
+          COALESCE(SUM(cost), 0) as total_spent,
           COALESCE(SUM(COALESCE(sold_price, 0)), 0) as total_sold
         FROM transactions
       `)
       .get() as { total_items: number; total_spent: number; total_sold: number };
+
+    const subStats = db
+      .prepare('SELECT COALESCE(SUM(COALESCE(sold_price, 0)), 0) as sub_sold FROM transaction_subitems')
+      .get() as { sub_sold: number };
+
+    const totalSold = txStats.total_sold + subStats.sub_sold;
 
     const driveStats = db
       .prepare(`
@@ -112,8 +118,8 @@ export function createDashboardRouter(db: DatabaseSync): Router {
       financials: {
         total_items: txStats.total_items,
         total_spent: txStats.total_spent,
-        total_sold: txStats.total_sold,
-        net_cost: txStats.total_spent - txStats.total_sold,
+        total_sold: totalSold,
+        net_cost: txStats.total_spent - totalSold,
       },
       storage: {
         total_drives: driveStats.total,

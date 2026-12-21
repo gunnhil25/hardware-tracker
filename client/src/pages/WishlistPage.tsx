@@ -8,6 +8,7 @@ import { PageHeader } from '../components/layout/PageHeader';
 import { IOSBadge } from '../components/ios/IOSBadge';
 import { IOSConfirmDialog } from '../components/ios/IOSConfirmDialog';
 import { IOSSheet } from '../components/ios/IOSSheet';
+import { IOSSelect } from '../components/ios/IOSSelect';
 import { WishlistFormSheet } from '../components/wishlist/WishlistFormSheet';
 
 interface WishlistPageProps {
@@ -155,7 +156,7 @@ export const WishlistPage: React.FC<WishlistPageProps> = ({ onDataChanged }) => 
         }}
       />
 
-      <div className="mx-auto max-w-6xl px-4 sm:px-8 pt-5 space-y-5">
+      <div className="mx-auto max-w-[1680px] px-4 sm:px-8 pt-5 space-y-5">
         {/* Summary Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="ios-card p-4">
@@ -217,34 +218,36 @@ export const WishlistPage: React.FC<WishlistPageProps> = ({ onDataChanged }) => 
           })}
 
           <div className="ml-auto flex items-center gap-2">
-            <select
+            <IOSSelect
+              pill
               value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
-              className="rounded-full bg-ios-surface border border-ios-separator px-3.5 py-1.5 text-[13px] font-medium text-ios-label focus:outline-none focus:ring-2 focus:ring-ios-blue"
-            >
-              <option value="All">All Priorities</option>
-              <option value="High">High Priority</option>
-              <option value="Medium">Medium Priority</option>
-              <option value="Low">Low Priority</option>
-            </select>
+              onChange={setPriorityFilter}
+              options={[
+                { value: 'All', label: 'All Priorities' },
+                { value: 'High', label: 'High Priority' },
+                { value: 'Medium', label: 'Medium Priority' },
+                { value: 'Low', label: 'Low Priority' },
+              ]}
+            />
 
-            <select
+            <IOSSelect
+              pill
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-              className="rounded-full bg-ios-surface border border-ios-separator px-3.5 py-1.5 text-[13px] font-medium text-ios-label focus:outline-none focus:ring-2 focus:ring-ios-blue"
-            >
-              <option value="priority">Sort: Priority</option>
-              <option value="cost_desc">Sort: Cost (High → Low)</option>
-              <option value="cost_asc">Sort: Cost (Low → High)</option>
-              <option value="name">Sort: Name</option>
-            </select>
+              onChange={(val) => setSortBy(val as typeof sortBy)}
+              options={[
+                { value: 'priority', label: 'Sort: Priority' },
+                { value: 'cost_desc', label: 'Sort: Cost (High → Low)' },
+                { value: 'cost_asc', label: 'Sort: Cost (Low → High)' },
+                { value: 'name', label: 'Sort: Name' },
+              ]}
+            />
           </div>
         </div>
 
         {/* Wishlist Cards Grid */}
         {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {[1, 2, 3, 4].map((i) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
               <div key={i} className="ios-card h-40 animate-pulse bg-ios-surface" />
             ))}
           </div>
@@ -270,7 +273,7 @@ export const WishlistPage: React.FC<WishlistPageProps> = ({ onDataChanged }) => 
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {filtered.map((item) => {
               const isPurchased = item.status === 'Purchased';
               return (

@@ -1,12 +1,17 @@
 import React, { useEffect, useState } from 'react';
-import type { CustomFieldItem, HardwareNode } from '../../types';
+import { X } from 'lucide-react';
+import type { CustomFieldItem, HardwareNode, Transaction } from '../../types';
 import { IOSSheet } from '../ios/IOSSheet';
+import { IOSSelect } from '../ios/IOSSelect';
 import { CreatableSelect } from '../ios/CreatableSelect';
 import { CustomFieldsEditor } from '../ios/CustomFieldsEditor';
+import { useSettings } from '../../contexts/SettingsContext';
 
 interface NodeFormSheetProps {
   open: boolean;
   initialNode: HardwareNode | null;
+  transactions: Transaction[];
+  onLinkTransaction?: (txId: string, nodeId: string | null) => Promise<void>;
   onClose: () => void;
   onSave: (payload: Partial<HardwareNode>) => Promise<void>;
 }
@@ -14,9 +19,12 @@ interface NodeFormSheetProps {
 export const NodeFormSheet: React.FC<NodeFormSheetProps> = ({
   open,
   initialNode,
+  transactions,
+  onLinkTransaction,
   onClose,
   onSave,
 }) => {
+  const { formatCurrency } = useSettings();
   const [name, setName] = useState('');
   const [nodeRole, setNodeRole] = useState('');
   const [nodeType, setNodeType] = useState('Server');
@@ -180,6 +188,51 @@ export const NodeFormSheet: React.FC<NodeFormSheetProps> = ({
             />
           </div>
         </div>
+
+        {initialNode && onLinkTransaction && (
+          <div className="ios-card p-4 space-y-3">
+            <div className="text-[12px] font-semibold uppercase tracking-wider text-ios-secondary">
+              Linked Node Purchases
+            </div>
+            {(initialNode.linked_transactions?.length ?? 0) > 0 && (
+              <div className="space-y-1.5">
+                {initialNode.linked_transactions!.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="flex items-center justify-between rounded-[10px] bg-ios-fill/60 px-3 py-2 text-[13px]"
+                  >
+                    <span className="truncate font-medium text-ios-label">
+                      {tx.item_name} — {formatCurrency(tx.cost)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onLinkTransaction(tx.id, null)}
+                      className="ml-2 rounded p-1 text-ios-secondary hover:text-ios-red"
+                      title="Unlink purchase"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <IOSSelect
+              searchable
+              value=""
+              placeholder="+ Link a purchase record to this node…"
+              onChange={(val) => {
+                if (val) onLinkTransaction(val, initialNode.id);
+              }}
+              options={transactions
+                .filter((tx) => tx.linked_node_id !== initialNode.id)
+                .map((tx) => ({
+                  value: tx.id,
+                  label: `${tx.item_name} — ${formatCurrency(tx.cost)}`,
+                  sublabel: [tx.purchase_date, tx.vendor].filter(Boolean).join(' · ') || undefined,
+                }))}
+            />
+          </div>
+        )}
 
         <div className="ios-card p-4">
           <CustomFieldsEditor entityType="node" fields={customFields} onChange={setCustomFields} />

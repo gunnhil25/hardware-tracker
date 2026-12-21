@@ -11,12 +11,13 @@ import {
   Upload,
 } from 'lucide-react';
 import { api } from '../api/client';
-import type { HardwareNode, StorageDrive } from '../types';
+import type { HardwareNode, StorageDrive, Transaction } from '../types';
 import { useSettings } from '../contexts/SettingsContext';
 import { useToast } from '../contexts/ToastContext';
 import { PageHeader } from '../components/layout/PageHeader';
 import { IOSBadge } from '../components/ios/IOSBadge';
 import { IOSConfirmDialog } from '../components/ios/IOSConfirmDialog';
+import { IOSSelect } from '../components/ios/IOSSelect';
 import { DriveFormSheet } from '../components/drives/DriveFormSheet';
 import { SmartImportSheet } from '../components/drives/SmartImportSheet';
 import { SmartDetailSheet } from '../components/drives/SmartDetailSheet';
@@ -25,6 +26,7 @@ type SortKey = 'name' | 'drive_type' | 'capacity_gb' | 'health' | 'temp' | 'poh'
 
 interface DrivesPageProps {
   onDataChanged: () => void;
+  onOpenHistory?: () => void;
 }
 
 const HEALTH_COLOR: Record<string, string> = {
@@ -43,9 +45,10 @@ function formatCapacity(gb: number, label?: string): string {
   return gb > 0 ? `${Math.round(gb)} GB` : '—';
 }
 
-export const DrivesPage: React.FC<DrivesPageProps> = ({ onDataChanged }) => {
+export const DrivesPage: React.FC<DrivesPageProps> = ({ onDataChanged, onOpenHistory }) => {
   const [drives, setDrives] = useState<StorageDrive[]>([]);
   const [nodes, setNodes] = useState<HardwareNode[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [typeFilter, setTypeFilter] = useState('All');
@@ -59,16 +62,17 @@ export const DrivesPage: React.FC<DrivesPageProps> = ({ onDataChanged }) => {
   const [smartDetailDrive, setSmartDetailDrive] = useState<StorageDrive | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<StorageDrive | null>(null);
 
-  const { getOptionsForScope, getOptionColor, settings } = useSettings();
+  const { getOptionsForScope, getOptionColor, settings, formatCurrency } = useSettings();
   const { showToast } = useToast();
   const compact = settings.compact_tables === 'true';
 
   const load = async () => {
     setLoading(true);
     try {
-      const [d, n] = await Promise.all([api.getDrives(), api.getNodes()]);
+      const [d, n, txs] = await Promise.all([api.getDrives(), api.getNodes(), api.getTransactions()]);
       setDrives(d);
       setNodes(n);
+      setTransactions(txs);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to load drives', 'error');
     } finally {
@@ -151,8 +155,13 @@ export const DrivesPage: React.FC<DrivesPageProps> = ({ onDataChanged }) => {
     onDataChanged();
   };
 
-  const handleImportSmart = async (driveId: string, rawPayload: string, autoFill: boolean) => {
-    const snap = await api.importDriveSmart(driveId, rawPayload, autoFill);
+  const handleImportSmart = async (
+    driveId: string,
+    rawPayload: string,
+    autoFill: boolean,
+    driveIndex?: number
+  ) => {
+    const snap = await api.importDriveSmart(driveId, rawPayload, autoFill, driveIndex);
     showToast(`SMART imported (${snap.health_status})`);
     await load();
     onDataChanged();
@@ -206,7 +215,7 @@ export const DrivesPage: React.FC<DrivesPageProps> = ({ onDataChanged }) => {
         }}
       />
 
-      <div className="mx-auto max-w-6xl px-4 sm:px-8 pt-5 space-y-5">
+      <div className="mx-auto max-w-[1680px] px-4 sm:px-8 pt-5 space-y-5">
         {/* Summary Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <div className="ios-card p-4">
@@ -268,18 +277,17 @@ export const DrivesPage: React.FC<DrivesPageProps> = ({ onDataChanged }) => {
             );
           })}
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="ml-auto rounded-full bg-ios-surface border border-ios-separator px-3.5 py-1.5 text-[13px] font-medium text-ios-label focus:outline-none focus:ring-2 focus:ring-ios-blue"
-          >
-            <option value="All">All Statuses</option>
-            {driveStatuses.map((s) => (
-              <option key={s.id} value={s.label}>
-                {s.label}
-              </option>
-            ))}
-          </select>
+          <div className="ml-auto">
+            <IOSSelect
+              pill
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: 'All', label: 'All Statuses' },
+                ...driveStatuses.map((s) => ({ value: s.label, label: s.label })),
+              ]}
+            />
+          </div>
         </div>
 
         {/* Drives Table */}
@@ -309,18 +317,18 @@ export const DrivesPage: React.FC<DrivesPageProps> = ({ onDataChanged }) => {
         ) : (
           <div className="ios-card overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-full min-w-[1180px] text-left border-collapse">
                 <thead>
                   <tr className="border-b border-ios-separator bg-ios-fill/30">
-                    <th className="py-3 pl-5 pr-3">{renderSort('Drive / Model', 'name')}</th>
-                    <th className="py-3 px-3">{renderSort('Type', 'drive_type')}</th>
-                    <th className="py-3 px-3 text-right">{renderSort('Size', 'capacity_gb', true)}</th>
-                    <th className="py-3 px-3">Assigned To</th>
-                    <th className="py-3 px-3">{renderSort('SMART', 'health')}</th>
-                    <th className="py-3 px-3 text-right">{renderSort('Temp', 'temp', true)}</th>
-                    <th className="py-3 px-3 text-right">{renderSort('Hours', 'poh', true)}</th>
-                    <th className="py-3 px-3">{renderSort('Status', 'status')}</th>
-                    <th className="py-3 pl-3 pr-5 text-right text-[11px] font-semibold uppercase tracking-wider text-ios-secondary">
+                    <th className="py-3 pl-5 pr-3 min-w-[260px]">{renderSort('Drive / Model', 'name')}</th>
+                    <th className="py-3 px-3 min-w-[130px] whitespace-nowrap">{renderSort('Type', 'drive_type')}</th>
+                    <th className="py-3 px-3 min-w-[90px] text-right whitespace-nowrap">{renderSort('Size', 'capacity_gb', true)}</th>
+                    <th className="py-3 px-3 min-w-[150px] whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-ios-secondary">Assigned To</th>
+                    <th className="py-3 px-3 min-w-[110px] whitespace-nowrap">{renderSort('SMART', 'health')}</th>
+                    <th className="py-3 px-3 min-w-[75px] text-right whitespace-nowrap">{renderSort('Temp', 'temp', true)}</th>
+                    <th className="py-3 px-3 min-w-[95px] text-right whitespace-nowrap">{renderSort('Hours', 'poh', true)}</th>
+                    <th className="py-3 px-3 min-w-[110px] whitespace-nowrap">{renderSort('Status', 'status')}</th>
+                    <th className="py-3 pl-3 pr-5 min-w-[175px] text-right whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-ios-secondary">
                       Actions
                     </th>
                   </tr>
@@ -331,7 +339,7 @@ export const DrivesPage: React.FC<DrivesPageProps> = ({ onDataChanged }) => {
                     const health = smart?.health_status ?? 'UNKNOWN';
                     return (
                       <tr key={d.id} className="group hover:bg-ios-fill/35 transition-colors">
-                        <td className={`${compact ? 'py-2' : 'py-3'} pl-5 pr-3 max-w-xs`}>
+                        <td className={`${compact ? 'py-2' : 'py-3'} pl-5 pr-3 min-w-[260px] max-w-[420px]`}>
                           <div className="text-[14px] font-semibold text-ios-label">{d.name}</div>
                           {d.model && <div className="text-[12px] text-ios-secondary">{d.model}</div>}
                           {d.description && (
@@ -339,18 +347,28 @@ export const DrivesPage: React.FC<DrivesPageProps> = ({ onDataChanged }) => {
                               {d.description}
                             </div>
                           )}
+                          {d.linked_transaction_id && d.linked_transaction_name && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenHistory?.()}
+                              title={`Linked Purchase: ${d.linked_transaction_name}${d.linked_transaction_date ? ` (${d.linked_transaction_date})` : ''}`}
+                              className="mt-1 inline-flex items-center gap-1 rounded-[7px] bg-ios-green/15 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-ios-green hover:bg-ios-green/25 ios-press"
+                            >
+                              {formatCurrency(d.linked_transaction_cost)}
+                            </button>
+                          )}
                         </td>
-                        <td className={`${compact ? 'py-2' : 'py-3'} px-3`}>
+                        <td className={`${compact ? 'py-2' : 'py-3'} px-3 whitespace-nowrap`}>
                           <IOSBadge label={d.drive_type} color={getOptionColor('drive_type', d.drive_type)} />
                           <div className="text-[11px] text-ios-secondary mt-0.5">{d.interface}</div>
                         </td>
                         <td className={`${compact ? 'py-2' : 'py-3'} px-3 text-right text-[14px] font-semibold tabular-nums text-ios-label whitespace-nowrap`}>
                           {formatCapacity(d.capacity_gb, d.capacity_label)}
                         </td>
-                        <td className={`${compact ? 'py-2' : 'py-3'} px-3 text-[13px] text-ios-label`}>
+                        <td className={`${compact ? 'py-2' : 'py-3'} px-3 text-[13px] text-ios-label whitespace-nowrap`}>
                           {d.assigned_node_name || <span className="text-ios-secondary">Unassigned</span>}
                         </td>
-                        <td className={`${compact ? 'py-2' : 'py-3'} px-3`}>
+                        <td className={`${compact ? 'py-2' : 'py-3'} px-3 whitespace-nowrap`}>
                           {smart ? (
                             <button
                               type="button"
@@ -377,10 +395,10 @@ export const DrivesPage: React.FC<DrivesPageProps> = ({ onDataChanged }) => {
                             ? `${smart.power_on_hours.toLocaleString()}h`
                             : '—'}
                         </td>
-                        <td className={`${compact ? 'py-2' : 'py-3'} px-3`}>
+                        <td className={`${compact ? 'py-2' : 'py-3'} px-3 whitespace-nowrap`}>
                           <IOSBadge label={d.status} color={getOptionColor('drive_status', d.status)} dot />
                         </td>
-                        <td className={`${compact ? 'py-2' : 'py-3'} pl-3 pr-5 text-right`}>
+                        <td className={`${compact ? 'py-2' : 'py-3'} pl-3 pr-5 text-right whitespace-nowrap`}>
                           <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
@@ -436,6 +454,7 @@ export const DrivesPage: React.FC<DrivesPageProps> = ({ onDataChanged }) => {
         open={formOpen}
         initialDrive={editing}
         nodes={nodes}
+        transactions={transactions}
         onClose={() => setFormOpen(false)}
         onSave={handleSave}
       />

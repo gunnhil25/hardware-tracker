@@ -2,7 +2,11 @@ import { Router } from 'express';
 import { DatabaseSync } from 'node:sqlite';
 import crypto from 'node:crypto';
 import { safeJsonParse, CustomFieldItem } from '../db/database.js';
-import { parseSmartData, ParsedSmartAttribute } from '../utils/smartParser.js';
+import {
+  parseSmartDataCandidates,
+  selectBestSmartCandidate,
+  ParsedSmartAttribute,
+} from '../utils/smartParser.js';
 
 interface DriveRow {
   id: string;
@@ -14,12 +18,18 @@ interface DriveRow {
   capacity_label: string;
   serial_number: string;
   assigned_node_id: string | null;
+  linked_transaction_id: string | null;
+  linked_subitem_id: string | null;
   status: string;
   description: string;
   custom_fields: string;
   created_at: string;
   updated_at: string;
   assigned_node_name?: string | null;
+  linked_transaction_name?: string | null;
+  linked_transaction_cost?: number | null;
+  linked_transaction_date?: string | null;
+  linked_subitem_name?: string | null;
 }
 
 interface SmartSnapshotRow {
@@ -60,9 +70,15 @@ export function createDrivesRouter(db: DatabaseSync): Router {
   router.get('/drives', (_req, res) => {
     const drives = db
       .prepare(`
-        SELECT d.*, n.name as assigned_node_name
+        SELECT d.*, n.name as assigned_node_name,
+          t.item_name as linked_transaction_name,
+          t.cost as linked_transaction_cost,
+          t.purchase_date as linked_transaction_date,
+          ts.name as linked_subitem_name
         FROM drives d
         LEFT JOIN nodes n ON d.assigned_node_id = n.id
+        LEFT JOIN transactions t ON d.linked_transaction_id = t.id
+        LEFT JOIN transaction_subitems ts ON d.linked_subitem_id = ts.id
         ORDER BY d.created_at DESC
       `)
       .all() as unknown as DriveRow[];
@@ -97,6 +113,8 @@ export function createDrivesRouter(db: DatabaseSync): Router {
       capacity_label,
       serial_number,
       assigned_node_id,
+      linked_transaction_id,
+      linked_subitem_id,
       status,
       description,
       custom_fields,
@@ -121,8 +139,8 @@ export function createDrivesRouter(db: DatabaseSync): Router {
     db.prepare(`
       INSERT INTO drives (
         id, name, model, drive_type, interface, capacity_gb, capacity_label,
-        serial_number, assigned_node_id, status, description, custom_fields, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        serial_number, assigned_node_id, linked_transaction_id, linked_subitem_id, status, description, custom_fields, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       name.trim(),
@@ -133,6 +151,8 @@ export function createDrivesRouter(db: DatabaseSync): Router {
       capLabel,
       typeof serial_number === 'string' ? serial_number.trim() : '',
       typeof assigned_node_id === 'string' && assigned_node_id.trim() ? assigned_node_id.trim() : null,
+      typeof linked_transaction_id === 'string' && linked_transaction_id.trim() ? linked_transaction_id.trim() : null,
+      typeof linked_subitem_id === 'string' && linked_subitem_id.trim() ? linked_subitem_id.trim() : null,
       typeof status === 'string' && status.trim() ? status.trim() : 'In Use',
       typeof description === 'string' ? description.trim() : '',
       JSON.stringify(Array.isArray(custom_fields) ? custom_fields : []),
@@ -141,7 +161,18 @@ export function createDrivesRouter(db: DatabaseSync): Router {
     );
 
     const created = db
-      .prepare('SELECT d.*, n.name as assigned_node_name FROM drives d LEFT JOIN nodes n ON d.assigned_node_id = n.id WHERE d.id = ?')
+      .prepare(`
+        SELECT d.*, n.name as assigned_node_name,
+          t.item_name as linked_transaction_name,
+          t.cost as linked_transaction_cost,
+          t.purchase_date as linked_transaction_date,
+          ts.name as linked_subitem_name
+        FROM drives d
+        LEFT JOIN nodes n ON d.assigned_node_id = n.id
+        LEFT JOIN transactions t ON d.linked_transaction_id = t.id
+        LEFT JOIN transaction_subitems ts ON d.linked_subitem_id = ts.id
+        WHERE d.id = ?
+      `)
       .get(id) as unknown as DriveRow;
 
     res.status(201).json({
@@ -167,6 +198,8 @@ export function createDrivesRouter(db: DatabaseSync): Router {
       capacity_label,
       serial_number,
       assigned_node_id,
+      linked_transaction_id,
+      linked_subitem_id,
       status,
       description,
       custom_fields,
@@ -188,10 +221,24 @@ export function createDrivesRouter(db: DatabaseSync): Router {
         ? assigned_node_id.trim()
         : null;
 
+    const txId =
+      linked_transaction_id === undefined
+        ? existing.linked_transaction_id
+        : typeof linked_transaction_id === 'string' && linked_transaction_id.trim()
+        ? linked_transaction_id.trim()
+        : null;
+
+    const subId =
+      linked_subitem_id === undefined
+        ? existing.linked_subitem_id
+        : typeof linked_subitem_id === 'string' && linked_subitem_id.trim()
+        ? linked_subitem_id.trim()
+        : null;
+
     db.prepare(`
       UPDATE drives
       SET name = ?, model = ?, drive_type = ?, interface = ?, capacity_gb = ?, capacity_label = ?,
-          serial_number = ?, assigned_node_id = ?, status = ?, description = ?, custom_fields = ?, updated_at = ?
+          serial_number = ?, assigned_node_id = ?, linked_transaction_id = ?, linked_subitem_id = ?, status = ?, description = ?, custom_fields = ?, updated_at = ?
       WHERE id = ?
     `).run(
       typeof name === 'string' && name.trim() ? name.trim() : existing.name,
@@ -202,6 +249,8 @@ export function createDrivesRouter(db: DatabaseSync): Router {
       capLabel,
       typeof serial_number === 'string' ? serial_number.trim() : existing.serial_number,
       nodeId,
+      txId,
+      subId,
       typeof status === 'string' && status.trim() ? status.trim() : existing.status,
       typeof description === 'string' ? description.trim() : existing.description,
       Array.isArray(custom_fields) ? JSON.stringify(custom_fields) : existing.custom_fields,
@@ -210,7 +259,18 @@ export function createDrivesRouter(db: DatabaseSync): Router {
     );
 
     const updated = db
-      .prepare('SELECT d.*, n.name as assigned_node_name FROM drives d LEFT JOIN nodes n ON d.assigned_node_id = n.id WHERE d.id = ?')
+      .prepare(`
+        SELECT d.*, n.name as assigned_node_name,
+          t.item_name as linked_transaction_name,
+          t.cost as linked_transaction_cost,
+          t.purchase_date as linked_transaction_date,
+          ts.name as linked_subitem_name
+        FROM drives d
+        LEFT JOIN nodes n ON d.assigned_node_id = n.id
+        LEFT JOIN transactions t ON d.linked_transaction_id = t.id
+        LEFT JOIN transaction_subitems ts ON d.linked_subitem_id = ts.id
+        WHERE d.id = ?
+      `)
       .get(req.params.id) as unknown as DriveRow;
 
     const latestSnap = db
@@ -245,6 +305,39 @@ export function createDrivesRouter(db: DatabaseSync): Router {
     res.json(rows.map(formatSnapshot));
   });
 
+  router.post('/smart/inspect', (req, res) => {
+    const { rawPayload, driveId } = req.body ?? {};
+    if (!rawPayload || typeof rawPayload !== 'string' || !rawPayload.trim()) {
+      res.status(400).json({ error: 'rawPayload is required' });
+      return;
+    }
+
+    const candidates = parseSmartDataCandidates(rawPayload);
+    let hint: { name?: string; model?: string; serial_number?: string } | undefined;
+    if (typeof driveId === 'string' && driveId.trim()) {
+      const drive = db
+        .prepare('SELECT name, model, serial_number FROM drives WHERE id = ?')
+        .get(driveId.trim()) as { name: string; model: string; serial_number: string } | undefined;
+      if (drive) hint = drive;
+    }
+
+    const { selectedIndex } = selectBestSmartCandidate(candidates, hint);
+    res.json({
+      count: candidates.length,
+      recommendedIndex: selectedIndex,
+      candidates: candidates.map((c, index) => ({
+        index,
+        model: c.model,
+        serial_number: c.serial_number,
+        capacity_gb: c.capacity_gb,
+        health_status: c.health_status,
+        temperature_c: c.temperature_c,
+        power_on_hours: c.power_on_hours,
+        raw_format: c.raw_format,
+      })),
+    });
+  });
+
   router.post('/drives/:id/smart', (req, res) => {
     const drive = db.prepare('SELECT * FROM drives WHERE id = ?').get(req.params.id) as unknown as DriveRow | undefined;
     if (!drive) {
@@ -252,13 +345,19 @@ export function createDrivesRouter(db: DatabaseSync): Router {
       return;
     }
 
-    const { rawPayload, autoFill } = req.body ?? {};
+    const { rawPayload, autoFill, driveIndex } = req.body ?? {};
     if (!rawPayload || typeof rawPayload !== 'string' || !rawPayload.trim()) {
       res.status(400).json({ error: 'rawPayload is required' });
       return;
     }
 
-    const parsed = parseSmartData(rawPayload);
+    const candidates = parseSmartDataCandidates(rawPayload);
+    const { selected: parsed } = selectBestSmartCandidate(candidates, {
+      name: drive.name,
+      model: drive.model,
+      serial_number: drive.serial_number,
+      driveIndex: typeof driveIndex === 'number' ? driveIndex : undefined,
+    });
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
 
@@ -281,7 +380,7 @@ export function createDrivesRouter(db: DatabaseSync): Router {
       parsed.pending_sectors,
       parsed.data_units_written_tb,
       parsed.raw_format,
-      rawPayload,
+      parsed.raw_block,
       JSON.stringify(parsed.parsed_attributes)
     );
 
